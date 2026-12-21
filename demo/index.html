@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#05070c">
+<title>WorldView</title>
+<meta name="author" content="Waldo">
+<meta name="copyright" content="Copyright (c) 2026 Waldo (W41do). All rights reserved.">
+
+<meta name="description" content="Live 3D map of a Minecraft world.">
+
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WorldView">
+<link rel="preload" href="fonts/pixel.otf" as="font" type="font/otf" crossorigin>
+<style>
+
+@font-face { font-family: "PixelText"; src: url("fonts/pixel.otf") format("opentype"); font-display: block; }
+:root {
+  --u: 2px; --tu: 3px; --m: max(12px, env(safe-area-inset-left)); --mr: max(12px, env(safe-area-inset-right));
+  --mt: max(12px, env(safe-area-inset-top)); --mb: max(12px, env(safe-area-inset-bottom));
+  --f: "PixelText", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --white: #fff; --gray: #aaa; --hud: rgba(0, 0, 0, .5); --btn: calc(20 * var(--u));
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #05070c; color: var(--white); font: 400 18px/18px var(--f); overscroll-behavior: none; }
+b, i { font-weight: 400; font-style: normal; }
+canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+canvas#gl.drag { cursor: grabbing; }
+canvas#gl.body { cursor: pointer; }
+[hidden] { display: none !important; }
+img, svg, canvas.px { image-rendering: pixelated; shape-rendering: crispEdges; }
+canvas.px { display: block; } 
+.g { color: var(--gray); }
+
+.hud { position: fixed; background: var(--hud); padding: calc(3 * var(--u)) calc(4 * var(--u)) var(--u); }
+
+.tip { position: fixed; z-index: 5; pointer-events: none; white-space: nowrap; padding: calc(2 * var(--u)) calc(3 * var(--u)) 0; background: #100010f0; border: var(--u) solid; border-image: linear-gradient(#5000ff80, #28007f80) 1;
+  box-shadow: 0 calc(-1 * var(--u)) 0 #100010f0, 0 var(--u) 0 #100010f0, calc(-1 * var(--u)) 0 0 #100010f0, var(--u) 0 0 #100010f0; }
+
+.mc { width: var(--btn); height: var(--btn); padding: 0; border: var(--u) solid #000; background: #6c6c6c; color: var(--white); font: inherit; cursor: pointer;
+  display: grid; place-items: center; box-shadow: inset var(--u) var(--u) 0 #a6a6a6, inset calc(-1 * var(--u)) calc(-2 * var(--u)) 0 #4a4a4a; }
+.mc:hover, .mc:focus-visible, .mc.on { border-color: #fff; outline: none; }
+.mc:active { background: #5a5a5a; }
+.mc.on { background: #8c8c8c; box-shadow: inset var(--u) var(--u) 0 #c4c4c4, inset calc(-1 * var(--u)) calc(-2 * var(--u)) 0 #5e5e5e; }
+.mc svg { width: calc(11 * var(--u)); height: calc(11 * var(--u)); display: block; margin-bottom: var(--u); }
+#potato svg { width: calc(12 * var(--u)); height: calc(10 * var(--u)); }
+.mc canvas.px { margin-top: var(--u); }
+.bar { position: fixed; display: flex; gap: calc(2 * var(--u)); }
+
+#brand { top: var(--mt); left: var(--m); padding: calc(4 * var(--u)) calc(5 * var(--u)) calc(2 * var(--u)); display: grid; gap: calc(2 * var(--u)); }
+#title { display: block; width: calc(47 * var(--tu)); height: calc(9 * var(--tu)); }
+#brandRow { display: flex; justify-content: space-between; align-items: center; gap: calc(6 * var(--u)); }
+#copy { color: #8c8c8c; cursor: pointer; pointer-events: auto; }
+#dimName.overworld { color: #55ff55; }
+#dimName.nether { color: #ff5555; }
+#dimName.end { color: #ff55ff; }
+
+#tools { top: var(--mt); right: var(--mr); flex-direction: column; }
+#tools .sep { margin-top: calc(4 * var(--u)); }
+#shape .ball, #shape .map, #shape.round .cube, #shape.flatmap .cube { display: none; }
+#shape.round .ball, #shape.flatmap .map { display: block; }
+
+#dims { top: var(--mt); right: calc(var(--mr) + var(--btn) + 6 * var(--u)); }
+#dims .ball, #dims.round .cube { display: none; }
+#dims.round .ball { display: block; }
+.pmark { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: calc(3 * var(--u)); pointer-events: auto; cursor: pointer; padding: calc(3 * var(--u)) calc(3 * var(--u)) var(--u); background: var(--hud); color: var(--c, #fff); }
+.pmark.sky { cursor: default; }
+.pmark i { width: 0; height: 0; border-left: calc(4 * var(--u)) solid var(--c, #fff); border-top: calc(3 * var(--u)) solid transparent; border-bottom: calc(3 * var(--u)) solid transparent; margin-top: calc(-2 * var(--u)); }
+
+#coords { left: var(--m); bottom: var(--mb); display: grid; gap: var(--u); max-width: calc(50vw - 260px - 2 * var(--m)); overflow: hidden; cursor: pointer; }
+#coords .xyz { display: flex; gap: calc(7 * var(--u)); }
+#coords .xyz span { display: flex; gap: calc(3 * var(--u)); }
+#coords .xyz i { color: var(--gray); }
+
+#time { left: 50%; bottom: var(--mb); transform: translateX(-50%); padding: calc(3 * var(--u)) calc(4 * var(--u)); display: flex; align-items: center; gap: calc(6 * var(--u)); width: min(520px, calc(100vw - 24px)); }
+#time .ico, #time .ico svg { width: calc(16.5 * var(--u)); height: calc(16.5 * var(--u)); flex: none; display: block; }
+#clock { min-width: calc(27 * var(--u)); padding-top: calc(2 * var(--u)); }
+#time input[type=range] { flex: 1; min-width: 0; height: calc(16 * var(--u)); -webkit-appearance: none; appearance: none; background: transparent; margin: 0; cursor: pointer; }
+
+#time input[type=range]::-webkit-slider-runnable-track { height: calc(6 * var(--u)); border: var(--u) solid #000; background: linear-gradient(90deg, #10163a 0 21%, #c8662a 21% 25%, #5fa8f0 25% 37.5%, #a9d6ff 37.5% 62.5%, #5fa8f0 62.5% 75%, #c8662a 75% 79%, #10163a 79% 100%); }
+#time input[type=range]::-moz-range-track { height: calc(4 * var(--u)); border: var(--u) solid #000; background: linear-gradient(90deg, #10163a 0 21%, #c8662a 21% 25%, #5fa8f0 25% 37.5%, #a9d6ff 37.5% 62.5%, #5fa8f0 62.5% 75%, #c8662a 75% 79%, #10163a 79% 100%); }
+#time input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: calc(8 * var(--u)); height: calc(14 * var(--u)); margin-top: calc(-5 * var(--u)); background: #6c6c6c; border: var(--u) solid #000; border-radius: 0; box-shadow: inset var(--u) var(--u) 0 #a6a6a6, inset calc(-1 * var(--u)) calc(-2 * var(--u)) 0 #4a4a4a; }
+#time input[type=range]::-moz-range-thumb { width: calc(6 * var(--u)); height: calc(12 * var(--u)); background: #6c6c6c; border: var(--u) solid #000; border-radius: 0; box-shadow: inset var(--u) var(--u) 0 #a6a6a6, inset calc(-1 * var(--u)) calc(-2 * var(--u)) 0 #4a4a4a; }
+#time input[type=range]:hover::-webkit-slider-thumb { border-color: #fff; }
+#time input[type=range]:hover::-moz-range-thumb { border-color: #fff; }
+#time .mc { flex: none; }
+
+#speed { width: auto; min-width: calc(31 * var(--u)); padding: 0 calc(3 * var(--u)); display: flex; align-items: center; justify-content: space-between; gap: calc(2 * var(--u)); }
+#speed svg { width: calc(3 * var(--u)); height: calc(5 * var(--u)); margin: 0; flex: none; opacity: .7; pointer-events: none; }
+#speed span { padding-top: calc(2 * var(--u)); pointer-events: none; }
+
+#players { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.player { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: calc(2 * var(--u)); pointer-events: auto; cursor: pointer; }
+.player .head { width: calc(14 * var(--u)); height: calc(14 * var(--u)); border: var(--u) solid #000; box-shadow: 0 0 0 var(--u) rgba(255, 255, 255, .85); background: #6b7280; position: relative; overflow: hidden; }
+.player .head i { position: absolute; inset: 0; background-repeat: no-repeat; image-rendering: pixelated; }
+.player .name { padding: calc(2 * var(--u)) calc(2 * var(--u)) 0; background: var(--hud); }
+
+#flyHint { left: 50%; transform: translateX(-50%); bottom: calc(var(--mb) + var(--btn) + 12 * var(--u)); max-width: calc(100vw - 24px); width: max-content; }
+#flyHint .keys { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--u) calc(8 * var(--u)); }
+#flyHint .keys span { display: flex; gap: calc(3 * var(--u)); }
+#flyHint .keys i { color: var(--gray); }
+#flyHint .pads { display: none; gap: calc(3 * var(--u)); }
+#flyHint .pads .mc { width: calc(22 * var(--u)); height: calc(22 * var(--u)); touch-action: none; }
+@media (pointer: coarse) { #flyHint .keys { display: none; } #flyHint .pads { display: flex; } #flyHint { left: auto; right: var(--mr); transform: none; bottom: calc(var(--mb) + var(--btn) + 16 * var(--u)); background: none; padding: 0; } }
+body.flying canvas#gl { cursor: crosshair; }
+#cross { position: fixed; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; mix-blend-mode: difference;
+  background: linear-gradient(#fff, #fff) center / 2px 100% no-repeat, linear-gradient(#fff, #fff) center / 100% 2px no-repeat; }
+#toast { left: 50%; top: calc(var(--mt) + var(--u)); transform: translateX(-50%); max-width: calc(100vw - 24px); overflow: hidden; }
+#load { right: var(--mr); bottom: var(--mb); color: var(--gray); }
+
+@media (max-width: 1400px) { #coords, #load { bottom: calc(var(--mb) + var(--btn) + 10 * var(--u)); } #coords { max-width: calc(100vw - 2 * var(--m)); } }
+@media (max-width: 560px) {
+  #dims { top: calc(var(--mt) + 9 * var(--tu) + 22 * var(--u)); right: auto; left: var(--m); }
+  #time { gap: calc(4 * var(--u)); }
+  #clock { min-width: 0; }
+  #time .ico { display: none; }
+}
+
+@media (max-height: 480px) { #load { right: calc(var(--mr) + var(--btn) + 6 * var(--u)); } }
+
+html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+textarea { -webkit-user-select: text; user-select: text; }
+button { touch-action: manipulation; }
+
+@media (hover: none) { .mc:hover:not(.on) { border-color: #000; } }
+
+@media (pointer: fine) {
+  #tools, #dims, #time { transition: transform .3s ease, visibility 0s; }
+  #flyHint { transition: bottom .3s ease; }
+  body.flylock #tools, body.flylock #dims, body.flylock #time { transition: transform .3s ease, visibility 0s .3s; }
+}
+body.flylock #tools, body.flylock #dims, body.flylock #time { visibility: hidden; }
+body.flylock #tools { transform: translateX(calc(100% + var(--mr) + 8px)); }
+body.flylock #dims { transform: translateX(calc(100% + var(--mr) + var(--btn) + 6 * var(--u) + 8px)); }
+body.flylock #time { transform: translate(-50%, calc(100% + var(--mb) + 8px)); }
+body.flylock #flyHint { bottom: var(--mb); }
+#flyHint .keys .lock, body.flylock #flyHint .keys .free { display: none; }
+body.flylock #flyHint .keys .lock { display: flex; }
+
+@media (max-width: 1400px) and (pointer: fine) { body.flying:not(.flylock) #flyHint { bottom: calc(var(--mb) + var(--btn) + 47 * var(--u)); } }
+@media (max-width: 560px) { body.flylock #dims { transform: translateX(calc(-100% - var(--m) - 8px)); } }
+@media (prefers-reduced-motion: reduce) { #tools, #dims, #time, #flyHint { transition: none !important; } }
+
+@media (pointer: coarse) {
+  body.flying #tools > :not(#potato):not(#clouds):not(#fly), body.flying #dims { display: none; }
+  body.flying #coords { pointer-events: none; bottom: var(--mb); max-width: calc(100vw - var(--m) - var(--mr) - 57 * var(--u)); }
+  body.flying #time { top: var(--mt); bottom: auto; left: auto; right: calc(var(--mr) + var(--btn) + 4 * var(--u)); transform: none; min-height: var(--btn); padding-top: 0; padding-bottom: 0; width: min(520px, calc(100vw - var(--m) - var(--mr) - var(--btn) - 4 * var(--u))); }
+  body.flying #time:not(.open) { width: auto; }
+  body.flying #time:not(.open) #slider, body.flying #time:not(.open) #play, body.flying #time:not(.open) #speed { display: none; }
+  body.flying #time:not(.open) .ico { display: block; }
+  body.flying #time #slider { order: -1; }
+  body.flying #time #play, body.flying #time #speed { order: -2; }
+  body.flying #load { top: var(--mt); bottom: auto; right: auto; left: 50%; transform: translateX(-50%); pointer-events: none; }
+  body.flying.timeopen #load { visibility: hidden; }
+  #flyHint { bottom: var(--mb); }
+  #flyHint .pads { display: grid; grid-template-columns: auto auto; gap: calc(3 * var(--u)); }
+  #flyHint .pads .mc { width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
+  #flyHint .pads .mc.held { background: #5a5a5a; border-color: #fff; }
+}
+
+@media (pointer: coarse) and (max-width: 560px) {
+  body.flying.timeopen #brand { visibility: hidden; }
+  body.flying #coords { bottom: calc(var(--mb) + 54 * var(--u)); max-width: calc(100vw - 2 * var(--m)); }
+  body.flying #load { left: var(--m); transform: none; top: calc(var(--mt) + 9 * var(--tu) + 22 * var(--u)); }
+}
+
+#fsHint { left: 50%; top: 24%; transform: translateX(-50%); display: grid; justify-items: center; gap: calc(2 * var(--u)); pointer-events: auto; padding: calc(4 * var(--u)) calc(5 * var(--u)) calc(2 * var(--u)); }
+
+#potatoTip { transform: translateY(-50%); display: grid; gap: calc(2 * var(--u)); pointer-events: auto; cursor: pointer; }
+
+@media (pointer: coarse) {
+  :root { --btn: calc(22 * var(--u)); }
+  html, body, .hud, .bar, .tip, .pmark, .player, button { touch-action: none; }
+  .bar { pointer-events: none; }
+  .bar > * { pointer-events: auto; }
+  #time input[type=range] { height: calc(22 * var(--u)); }
+  #coords, #load { min-height: calc(22 * var(--u)); }
+  #coords { align-content: center; }
+  #load { display: grid; align-content: center; }
+  .pmark { border: 9px solid transparent; background-clip: padding-box; }
+}
+
+@media (pointer: coarse) and (max-height: 480px) {
+  #tools { display: grid; grid-template-columns: repeat(2, var(--btn)); grid-template-rows: repeat(4, var(--btn)); grid-auto-flow: column; direction: rtl; }
+  #tools > * { direction: ltr; }
+  #tools .sep { margin-top: 0; }
+  #dims { right: calc(var(--mr) + 2 * var(--btn) + 8 * var(--u)); }
+  #load { right: var(--mr); }
+  body.flying #tools { display: flex; }
+}
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="0" aria-label="WorldView: a map of the Minecraft world"></canvas>
+<div id="players"></div>
+<div id="cross" hidden></div>
+
+<div id="brand" class="hud">
+  <a href="https://www.curseforge.com/minecraft/mc-mods/worldview" target="_blank" rel="noopener" title="Get WorldView"><svg id="title" viewBox="0 0 47 9" role="img" aria-label="WorldView"><g fill="#3f3f3f"><rect x="1" y="1" width="1" height="1"/><rect x="5" y="1" width="1" height="1"/><rect x="19" y="1" width="1" height="1"/><rect x="26" y="1" width="1" height="1"/><rect x="28" y="1" width="1" height="1"/><rect x="32" y="1" width="1" height="1"/><rect x="34" y="1" width="1" height="1"/><rect x="1" y="2" width="1" height="1"/><rect x="5" y="2" width="1" height="1"/><rect x="19" y="2" width="1" height="1"/><rect x="26" y="2" width="1" height="1"/><rect x="28" y="2" width="1" height="1"/><rect x="32" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="5" y="3" width="1" height="1"/><rect x="8" y="3" width="3" height="1"/><rect x="13" y="3" width="1" height="1"/><rect x="15" y="3" width="2" height="1"/><rect x="19" y="3" width="1" height="1"/><rect x="23" y="3" width="2" height="1"/><rect x="26" y="3" width="1" height="1"/><rect x="28" y="3" width="1" height="1"/><rect x="32" y="3" width="1" height="1"/><rect x="34" y="3" width="1" height="1"/><rect x="37" y="3" width="3" height="1"/><rect x="42" y="3" width="1" height="1"/><rect x="46" y="3" width="1" height="1"/><rect x="1" y="4" width="1" height="1"/><rect x="5" y="4" width="1" height="1"/><rect x="7" y="4" width="1" height="1"/><rect x="11" y="4" width="1" height="1"/><rect x="13" y="4" width="2" height="1"/><rect x="17" y="4" width="1" height="1"/><rect x="19" y="4" width="1" height="1"/><rect x="22" y="4" width="1" height="1"/><rect x="25" y="4" width="2" height="1"/><rect x="28" y="4" width="1" height="1"/><rect x="32" y="4" width="1" height="1"/><rect x="34" y="4" width="1" height="1"/><rect x="36" y="4" width="1" height="1"/><rect x="40" y="4" width="1" height="1"/><rect x="42" y="4" width="1" height="1"/><rect x="46" y="4" width="1" height="1"/><rect x="1" y="5" width="1" height="1"/><rect x="3" y="5" width="1" height="1"/><rect x="5" y="5" width="1" height="1"/><rect x="7" y="5" width="1" height="1"/><rect x="11" y="5" width="1" height="1"/><rect x="13" y="5" width="1" height="1"/><rect x="19" y="5" width="1" height="1"/><rect x="22" y="5" width="1" height="1"/><rect x="26" y="5" width="1" height="1"/><rect x="29" y="5" width="1" height="1"/><rect x="31" y="5" width="1" height="1"/><rect x="34" y="5" width="1" height="1"/><rect x="36" y="5" width="5" height="1"/><rect x="42" y="5" width="1" height="1"/><rect x="44" y="5" width="1" height="1"/><rect x="46" y="5" width="1" height="1"/><rect x="1" y="6" width="2" height="1"/><rect x="4" y="6" width="2" height="1"/><rect x="7" y="6" width="1" height="1"/><rect x="11" y="6" width="1" height="1"/><rect x="13" y="6" width="1" height="1"/><rect x="19" y="6" width="1" height="1"/><rect x="22" y="6" width="1" height="1"/><rect x="26" y="6" width="1" height="1"/><rect x="29" y="6" width="1" height="1"/><rect x="31" y="6" width="1" height="1"/><rect x="34" y="6" width="1" height="1"/><rect x="36" y="6" width="1" height="1"/><rect x="42" y="6" width="1" height="1"/><rect x="44" y="6" width="1" height="1"/><rect x="46" y="6" width="1" height="1"/><rect x="1" y="7" width="1" height="1"/><rect x="5" y="7" width="1" height="1"/><rect x="8" y="7" width="3" height="1"/><rect x="13" y="7" width="1" height="1"/><rect x="20" y="7" width="1" height="1"/><rect x="23" y="7" width="4" height="1"/><rect x="30" y="7" width="1" height="1"/><rect x="34" y="7" width="1" height="1"/><rect x="37" y="7" width="4" height="1"/><rect x="43" y="7" width="4" height="1"/></g><g fill="#fff"><rect x="0" y="0" width="1" height="1"/><rect x="4" y="0" width="1" height="1"/><rect x="18" y="0" width="1" height="1"/><rect x="25" y="0" width="1" height="1"/><rect x="27" y="0" width="1" height="1"/><rect x="31" y="0" width="1" height="1"/><rect x="33" y="0" width="1" height="1"/><rect x="0" y="1" width="1" height="1"/><rect x="4" y="1" width="1" height="1"/><rect x="18" y="1" width="1" height="1"/><rect x="25" y="1" width="1" height="1"/><rect x="27" y="1" width="1" height="1"/><rect x="31" y="1" width="1" height="1"/><rect x="0" y="2" width="1" height="1"/><rect x="4" y="2" width="1" height="1"/><rect x="7" y="2" width="3" height="1"/><rect x="12" y="2" width="1" height="1"/><rect x="14" y="2" width="2" height="1"/><rect x="18" y="2" width="1" height="1"/><rect x="22" y="2" width="2" height="1"/><rect x="25" y="2" width="1" height="1"/><rect x="27" y="2" width="1" height="1"/><rect x="31" y="2" width="1" height="1"/><rect x="33" y="2" width="1" height="1"/><rect x="36" y="2" width="3" height="1"/><rect x="41" y="2" width="1" height="1"/><rect x="45" y="2" width="1" height="1"/><rect x="0" y="3" width="1" height="1"/><rect x="4" y="3" width="1" height="1"/><rect x="6" y="3" width="1" height="1"/><rect x="10" y="3" width="1" height="1"/><rect x="12" y="3" width="2" height="1"/><rect x="16" y="3" width="1" height="1"/><rect x="18" y="3" width="1" height="1"/><rect x="21" y="3" width="1" height="1"/><rect x="24" y="3" width="2" height="1"/><rect x="27" y="3" width="1" height="1"/><rect x="31" y="3" width="1" height="1"/><rect x="33" y="3" width="1" height="1"/><rect x="35" y="3" width="1" height="1"/><rect x="39" y="3" width="1" height="1"/><rect x="41" y="3" width="1" height="1"/><rect x="45" y="3" width="1" height="1"/><rect x="0" y="4" width="1" height="1"/><rect x="2" y="4" width="1" height="1"/><rect x="4" y="4" width="1" height="1"/><rect x="6" y="4" width="1" height="1"/><rect x="10" y="4" width="1" height="1"/><rect x="12" y="4" width="1" height="1"/><rect x="18" y="4" width="1" height="1"/><rect x="21" y="4" width="1" height="1"/><rect x="25" y="4" width="1" height="1"/><rect x="28" y="4" width="1" height="1"/><rect x="30" y="4" width="1" height="1"/><rect x="33" y="4" width="1" height="1"/><rect x="35" y="4" width="5" height="1"/><rect x="41" y="4" width="1" height="1"/><rect x="43" y="4" width="1" height="1"/><rect x="45" y="4" width="1" height="1"/><rect x="0" y="5" width="2" height="1"/><rect x="3" y="5" width="2" height="1"/><rect x="6" y="5" width="1" height="1"/><rect x="10" y="5" width="1" height="1"/><rect x="12" y="5" width="1" height="1"/><rect x="18" y="5" width="1" height="1"/><rect x="21" y="5" width="1" height="1"/><rect x="25" y="5" width="1" height="1"/><rect x="28" y="5" width="1" height="1"/><rect x="30" y="5" width="1" height="1"/><rect x="33" y="5" width="1" height="1"/><rect x="35" y="5" width="1" height="1"/><rect x="41" y="5" width="1" height="1"/><rect x="43" y="5" width="1" height="1"/><rect x="45" y="5" width="1" height="1"/><rect x="0" y="6" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="7" y="6" width="3" height="1"/><rect x="12" y="6" width="1" height="1"/><rect x="19" y="6" width="1" height="1"/><rect x="22" y="6" width="4" height="1"/><rect x="29" y="6" width="1" height="1"/><rect x="33" y="6" width="1" height="1"/><rect x="36" y="6" width="4" height="1"/><rect x="42" y="6" width="4" height="1"/></g></svg></a>
+  <div id="brandRow"><div id="dimName" class="overworld" data-t="Overworld"></div><div id="copy"></div></div>
+</div>
+
+<div id="dims" class="bar" role="toolbar" aria-label="Planets">
+  <button id="dim-overworld" class="mc on" title="Overworld" aria-label="Overworld">
+    <svg class="cube" viewBox="0 0 11 11"></svg>
+    <svg class="ball" viewBox="0 0 11 11"></svg>
+  </button>
+  <button id="dim-nether" class="mc" title="Nether" aria-label="Nether" hidden>
+    <svg class="cube" viewBox="0 0 11 11"></svg>
+    <svg class="ball" viewBox="0 0 11 11"></svg>
+  </button>
+  <button id="dim-end" class="mc" title="End" aria-label="End" hidden>
+    <svg class="cube" viewBox="0 0 11 11"></svg>
+    <svg class="ball" viewBox="0 0 11 11"></svg>
+  </button>
+</div>
+<div id="bodyTip" class="tip" hidden></div>
+
+<div id="tools" class="bar" role="toolbar" aria-label="Map controls">
+  <button id="zin" class="mc" title="Zoom in" aria-label="Zoom in">
+    <svg viewBox="0 0 11 11" fill="currentColor"><rect x="4" y="1" width="3" height="9"/><rect x="1" y="4" width="9" height="3"/></svg>
+  </button>
+  <button id="zout" class="mc" title="Zoom out" aria-label="Zoom out">
+    <svg viewBox="0 0 11 11" fill="currentColor"><rect x="1" y="4" width="9" height="3"/></svg>
+  </button>
+  <button id="north" class="mc sep" title="North up" aria-label="North up">
+    <svg id="compass" viewBox="0 0 11 11"></svg>
+  </button>
+  <button id="shape" class="mc" title="Planet shape" aria-label="Planet shape">
+
+    <svg class="cube" viewBox="0 0 11 11"></svg>
+    <svg class="map" viewBox="0 0 11 11"></svg>
+    <svg class="ball" viewBox="0 0 11 11"></svg>
+  </button>
+  <button id="view" class="mc" title="3D view"></button>
+  <button id="potato" class="mc" title="Potato mode" aria-label="Potato mode">
+
+    <svg viewBox="0 0 12 10"></svg>
+  </button>
+  <button id="clouds" class="mc" title="Clouds" aria-label="Clouds">
+    <svg viewBox="0 0 11 11"></svg>
+  </button>
+  <button id="fly" class="mc sep" title="Fly" aria-label="Fly">
+    <svg viewBox="0 0 11 11" fill="currentColor"></svg>
+  </button>
+  <button id="home" class="mc" title="Whole planet" aria-label="Whole planet">
+    <svg viewBox="0 0 11 11" fill="currentColor"><rect x="1" y="1" width="3" height="1"/><rect x="1" y="1" width="1" height="3"/><rect x="7" y="1" width="3" height="1"/><rect x="9" y="1" width="1" height="3"/><rect x="1" y="9" width="3" height="1"/><rect x="1" y="7" width="1" height="3"/><rect x="7" y="9" width="3" height="1"/><rect x="9" y="7" width="1" height="3"/><rect x="4" y="4" width="3" height="3"/></svg>
+  </button>
+</div>
+
+<div id="coords" class="hud" title="Copy coordinates">
+  <div class="xyz"><span><i data-t="X"></i><b id="cx" data-t="-"></b></span><span><i data-t="Y"></i><b id="cy" data-t="-"></b></span><span><i data-t="Z"></i><b id="cz" data-t="-"></b></span></div>
+  <div class="g" id="cb" hidden></div>
+  <div class="g" id="cs" hidden></div>
+</div>
+
+<div id="time" class="hud">
+  <div class="ico" id="timeIco" aria-hidden="true"></div>
+  <div id="clock" data-t="12:00"></div>
+  <input id="slider" type="range" min="0" max="1439" step="1" value="720" aria-label="Time of day">
+  <button id="play" class="mc" title="Play the day" aria-label="Play the day"></button>
+  <button id="speed" class="mc" title="Speed" aria-label="Speed of the day"><svg viewBox="0 0 3 5" fill="currentColor" aria-hidden="true"><rect x="2" y="0" width="1" height="1"/><rect x="1" y="1" width="1" height="1"/><rect x="0" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="2" y="4" width="1" height="1"/></svg><span id="speedT" data-t="1x"></span><svg viewBox="0 0 3 5" fill="currentColor" aria-hidden="true"><rect x="0" y="0" width="1" height="1"/><rect x="1" y="1" width="1" height="1"/><rect x="2" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="0" y="4" width="1" height="1"/></svg></button>
+</div>
+
+<div id="flyHint" class="hud" hidden>
+  <span class="keys"><span><b data-t="W A S D"></b><i data-t="fly"></i></span><span><b data-t="Space"></b><i data-t="up"></i></span><span><b data-t="Shift"></b><i data-t="down"></i></span><span><b data-t="Wheel"></b><i data-t="speed"></i></span><span class="free"><b data-t="Click"></b><i data-t="look around"></i></span><span class="free"><b data-t="Esc"></b><i data-t="exit"></i></span><span class="lock"><b data-t="Esc"></b><i data-t="free mouse"></i></span></span>
+  <span class="pads"><button id="flyFaster" class="mc" aria-label="Faster"><svg viewBox="0 0 11 11" fill="currentColor"><rect x="4" y="1" width="3" height="9"/><rect x="1" y="4" width="9" height="3"/></svg></button><button id="flyUp" class="mc" aria-label="Up"><svg viewBox="0 0 11 11" fill="currentColor"><rect x="5" y="2" width="1" height="1"/><rect x="4" y="3" width="3" height="1"/><rect x="3" y="4" width="5" height="1"/><rect x="2" y="5" width="7" height="1"/><rect x="1" y="6" width="9" height="2"/></svg></button><button id="flySlower" class="mc" aria-label="Slower"><svg viewBox="0 0 11 11" fill="currentColor"><rect x="1" y="4" width="9" height="3"/></svg></button><button id="flyDown" class="mc" aria-label="Down"><svg viewBox="0 0 11 11" fill="currentColor"><rect x="1" y="3" width="9" height="2"/><rect x="2" y="5" width="7" height="1"/><rect x="3" y="6" width="5" height="1"/><rect x="4" y="7" width="3" height="1"/><rect x="5" y="8" width="1" height="1"/></svg></button></span>
+</div>
+<div id="potatoTip" class="tip" hidden><div data-t="Running slowly?"></div><div class="g" data-t="Try Potato mode"></div></div>
+<div id="fsHint" class="tip" hidden><div data-t="Full screen on iPhone:"></div><div class="g" data-t="Share > Add to Home Screen"></div></div>
+<div id="toast" class="tip" hidden></div>
+<div id="load" class="hud">Loading</div>
+<script>
+// the button pictures are small pngs of the game turned into svg rects, so they stay sharp at any size.
+// AssetSetup copies them out of the game jar into ui/. Each picture loads once. This runs before the big scripts,
+// so the buttons are drawn as soon as the page shows. app.js uses pxPic, pxSvg and compassI for compass and clock
+const pxPics = {};
+let compassI = -1;
+function pxPic(name, crop) {
+  const key = crop ? name + ' ' + crop : name;
+  if (!pxPics[key])
+    pxPics[key] = new Promise((ok, no) => {
+      const im = new Image();
+      im.onerror = no;
+      im.onload = () => {
+        try {
+          const [cx, cy, w, h] = crop || [0, 0, im.naturalWidth, im.naturalHeight];
+          if (!w || !h || w > 64 || h > 64) throw new Error('size of ' + name);
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const x = c.getContext('2d');
+          x.drawImage(im, cx, cy, w, h, 0, 0, w, h);
+          ok(x.getImageData(0, 0, w, h));
+        } catch (e) {
+          no(e);
+        }
+      };
+      im.src = 'ui/' + name + '.png';
+    });
+  return pxPics[key];
+}
+// one rect for each run of one colour in a row, the viewBox cut to the visible pixels.
+// still() says false when a newer picture was asked for meanwhile
+function pxSvg(svg, pic, still) {
+  if (svg)
+    pic.then(
+      ({ data: d, width: w, height: h }) => {
+        if (still && !still()) return;
+        const key = (i, j) =>
+          d[(j * w + i) * 4 + 3] < 128
+            ? ''
+            : '#' + [0, 1, 2].map((k) => d[(j * w + i) * 4 + k].toString(16).padStart(2, '0')).join('');
+        let x0 = w,
+          x1 = -1,
+          y0 = h,
+          y1 = -1,
+          rects = '';
+        for (let j = 0; j < h; j++)
+          for (let i = 0; i < w; ) {
+            const f = key(i, j);
+            let e = i + 1;
+            while (e < w && key(e, j) === f) e++;
+            if (f) {
+              rects += '<rect x="' + i + '" y="' + j + '" width="' + (e - i) + '" height="1" fill="' + f + '"/>';
+              x0 = Math.min(x0, i);
+              x1 = Math.max(x1, e - 1);
+              y0 = Math.min(y0, j);
+              y1 = Math.max(y1, j);
+            }
+            i = e;
+          }
+        if (x1 < 0) return;
+        svg.setAttribute('viewBox', x0 + ' ' + y0 + ' ' + (x1 - x0 + 1) + ' ' + (y1 - y0 + 1));
+        svg.removeAttribute('fill');
+        svg.innerHTML = rects;
+      },
+      () => {},
+    );
+}
+{
+  const svg = (id, sel) => document.getElementById(id) && document.getElementById(id).querySelector(sel || 'svg');
+  pxSvg(svg('potato'), pxPic('potato'));
+  // a piece of the cloud picture of the sky
+  pxSvg(svg('clouds'), pxPic('clouds', [212, 0, 13, 9]));
+  pxSvg(svg('fly'), pxPic('elytra'));
+  // planets and cubes are this map made small, they come with the mod. The Overworld pair is on the shape button too
+  for (const d of ['overworld', 'nether', 'end'])
+    for (const s of ['cube', 'ball'])
+      pxSvg(svg('dim-' + d, 'svg.' + s), pxPic('px-' + s + (d === 'overworld' ? '' : '-' + d)));
+  pxSvg(svg('shape', 'svg.cube'), pxPic('px-cube'));
+  pxSvg(svg('shape', 'svg.ball'), pxPic('px-ball'));
+  // the filled map as the game draws it, the markings in the colour of a new map
+  pxSvg(
+    svg('shape', 'svg.map'),
+    Promise.all([pxPic('filled_map'), pxPic('filled_map_markings')]).then(([a, b]) => {
+      const o = new ImageData(new Uint8ClampedArray(a.data), a.width, a.height),
+        T = [0x46, 0x40, 0x2e];
+      for (let i = 0; i < o.data.length && i < b.data.length; i += 4) {
+        const k = b.data[i + 3] / 255;
+        for (let c = 0; c < 3; c++) o.data[i + c] = o.data[i + c] * (1 - k) + ((b.data[i + c] * T[c]) / 255) * k;
+        o.data[i + 3] = Math.max(o.data[i + 3], b.data[i + 3]);
+      }
+      return o;
+    }),
+  );
+  // north up until the first frame turns the compass with the camera
+  pxSvg(document.getElementById('compass'), pxPic('compass_16'), () => compassI < 0);
+}
+</script>
+<script src="world.js"></script>
+<script src="tilecode.js"></script>
+<script src="voxcode.js"></script>
+<script src="demo.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
